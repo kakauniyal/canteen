@@ -110,6 +110,7 @@ header p{font-size:0.85rem;opacity:.85;margin-bottom:12px;}
 .tick-btn.active{background:var(--green);color:#fff;}
 .cross-btn{background:#c0392b11;color:var(--red);}
 .cross-btn.active{background:var(--red);color:#fff;}
+.del-btn{width:32px;height:32px;border:none;border-radius:50%;background:#c0392b11;cursor:pointer;font-size:0.9rem;display:flex;align-items:center;justify-content:center;}
 
 .kharcha-summary{background:linear-gradient(135deg,var(--brown),#6b3515);color:#fff;border-radius:16px;padding:16px 20px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;box-shadow:var(--shadow);}
 .k-label{font-size:0.8rem;opacity:.8;}
@@ -288,7 +289,7 @@ import { getFirestore, doc, onSnapshot, setDoc, getDoc }
 const ADMIN_EMAILS = ["kakuniyal@gmail.com","raaj2483@gmail.com","bhushanmehta08@gmail.com"];
 const ADMIN_CONFIG = {
   "kakuniyal@gmail.com":      {cssClass:"by-kakuniyal",tag:"tag-kakuniyal",label:"Kakuniyal",color:"#e67e22"},
-  "raaj2483@gmail.com":  {cssClass:"by-arvind",   tag:"tag-arvind",   label:"Shekhar",  color:"#27ae60"},
+  "raaj2483@gmail.com":       {cssClass:"by-arvind",   tag:"tag-arvind",   label:"Shekhar",  color:"#27ae60"},
   "bhushanmehta08@gmail.com": {cssClass:"by-bhushan",  tag:"tag-bhushan",  label:"Bhushan",  color:"#2980b9"}
 };
 function getAdminConfig(email){ return ADMIN_CONFIG[(email||'').toLowerCase()]||null; }
@@ -318,6 +319,20 @@ function reorderMembers(list){
 const CUSTOM_MEMBERS = ['MR. KAMLESH KUMAR','MR. SACHIN KUMAR','MR. RAJKUMAR MEHTO'];
 function isCustomMember(name){ return CUSTOM_MEMBERS.includes((name||'').toUpperCase()); }
 
+// ── DELETE HELPERS ──
+const DELETE_PIN = '4321';
+const monthNum = (y,m)=> y*12+m;
+function parseKey(key){ const [y,m]=key.split('-').map(Number); return {y,m}; }
+// Member us mahine tak dikhega jab tak deletedFrom ka mahina na aa jaaye
+function isMemberVisible(m, key){
+  if(!m.deletedFrom) return true;
+  const k=parseKey(key);
+  return monthNum(k.y,k.m) < monthNum(m.deletedFrom.y,m.deletedFrom.m);
+}
+function serializeMembers(){
+  return members.map(m=> m.deletedFrom ? {name:m.name, deletedFrom:m.deletedFrom} : {name:m.name});
+}
+
 const firebaseConfig = {
   apiKey: "AIzaSyBZZuSnDc7nxcx-LCbxPw9ta4sqSiChYQE",
   authDomain: "canteen-105f0.firebaseapp.com",
@@ -334,7 +349,7 @@ const db   = getFirestore(app);
 // ── STATE ──
 const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
 let isAdmin = false;
-let members = [];       // [{name}] — base list
+let members = [];       // [{name, deletedFrom?}] — base list
 let colData  = {};      // {"2025-1": [{name,paid,status,updatedBy},...]}
 let expenses = {};
 let currentAdj = 0;
@@ -355,7 +370,7 @@ function getColKey(){
 function getMonthList(){
   const key = getColKey();
   const saved = colData[key] || [];
-  const list = members.map((m)=>{
+  const list = members.filter(m=>isMemberVisible(m,key)).map((m)=>{
     const found = saved.find(s=>(s.name||'').toUpperCase()===(m.name||'').toUpperCase());
     return {
       name: m.name,
@@ -429,7 +444,7 @@ function startListeners(){
     members=reordered;
     const origJson=JSON.stringify(rawList);
     if(isAdmin && json!==origJson){
-      setDoc(doc(db,'chai','members'),{list:members.map(m=>({name:m.name}))});
+      setDoc(doc(db,'chai','members'),{list:serializeMembers()});
     }
     membersLoaded=true;
     el('loadingOverlay').classList.add('hidden');
@@ -485,7 +500,7 @@ function startListeners(){
 // ── SAVE ──
 async function saveMembers(){
   if(!isAdmin) return; setSyncing();
-  await setDoc(doc(db,'chai','members'),{list:members.map(m=>({name:m.name}))});
+  await setDoc(doc(db,'chai','members'),{list:serializeMembers()});
   setSynced();
 }
 async function saveColData(){
@@ -570,7 +585,7 @@ function getBase(){ return currentCommonAmt; }
 // ── NAAM-BASED LIST BUILDER ──
 function buildNamedList(key){
   const saved = colData[key] || [];
-  const list = members.map(m=>({name:m.name, paid:0, status:null, updatedBy:null, paidAt:null}));
+  const list = members.filter(m=>isMemberVisible(m,key)).map(m=>({name:m.name, paid:0, status:null, updatedBy:null, paidAt:null}));
   saved.forEach(s=>{
     if(!s.name) return;
     const idx = list.findIndex(m=>(m.name||'').toUpperCase()===(s.name||'').toUpperCase());
@@ -586,9 +601,12 @@ function buildNamedList(key){
 
 window.addMember=async function(){
   if(!isAdmin) return;
-  const inp=el('newMemberName'),name=inp.value.trim().toUpperCase();
+  const inp=el('newMemberName'), name=inp.value.trim().toUpperCase();
   if(!name) return;
-  members.push({name:'Mr. '+name});
+  const fullName='Mr. '+name;
+  const ex=members.find(m=>(m.name||'').toUpperCase()===fullName.toUpperCase());
+  if(ex){ delete ex.deletedFrom; }   // pehle se tha, to wapas dikhao
+  else { members.push({name:fullName}); }
   await saveMembers(); inp.value='';
 };
 
@@ -626,6 +644,38 @@ window.crossMember=async function(i){
   list[idx].status=list[idx].status==='unpaid'?null:'unpaid';
   list[idx].paid=0; list[idx].updatedBy=user; list[idx].paidAt=null;
   colData[key]=list; await saveColData();
+};
+
+// ── DELETE MEMBER (admin only, PIN se) ──
+window.deleteMember = async function(i){
+  if(!isAdmin) return;
+  const name = getMonthList()[i]?.name;
+  if(!name) return;
+
+  const pin = prompt(`"${name}" ko delete karne ke liye PIN daalo:`);
+  if(pin===null) return;
+  if(pin.trim()!==DELETE_PIN){ alert('Galat PIN!'); return; }
+  if(!confirm(`${name} ko is mahine se aur aage ke mahinon se hata dein?\nPichle mahine ke records nahi badlenge.`)) return;
+
+  const now=new Date();
+  const curNum=monthNum(now.getFullYear(), now.getMonth());
+  const up=name.toUpperCase();
+
+  // Member ko mark karo: is mahine se deleted
+  const mem=members.find(m=>(m.name||'').toUpperCase()===up);
+  if(mem) mem.deletedFrom={y:now.getFullYear(), m:now.getMonth()};
+
+  // Sirf current aur future mahinon ke records hatao, pichle mahine safe
+  Object.keys(colData).forEach(k=>{
+    if(!Array.isArray(colData[k])) return;
+    const p=parseKey(k);
+    if(monthNum(p.y,p.m)>=curNum){
+      colData[k]=colData[k].filter(s=>(s.name||'').toUpperCase()!==up);
+    }
+  });
+
+  await saveMembers();
+  await saveColData();
 };
 
 window.startEdit=function(i){
@@ -682,6 +732,7 @@ function renderMembers(){
       </div>
       <div class="action-btns" style="display:${isAdmin?'flex':'none'}">
         ${customInp}
+        <button class="del-btn" onclick="deleteMember(${i})" title="Delete">🗑</button>
         <button class="tick-btn ${m.status==='paid'?'active':''}" onclick="tickMember(${i})">✓</button>
         <button class="cross-btn ${m.status==='unpaid'?'active':''}" onclick="crossMember(${i})">✕</button>
       </div>`;
