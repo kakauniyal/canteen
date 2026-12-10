@@ -128,17 +128,7 @@ header p{font-size:0.85rem;opacity:.85;margin-bottom:12px;}
 .amount-input{width:70px;border:none;background:transparent;font-family:'Baloo 2',sans-serif;font-size:0.85rem;font-weight:700;color:var(--green);outline:none;text-align:center;}
 .total-row td{background:linear-gradient(135deg,#2d7a4f11,#2d7a4f22)!important;font-weight:800!important;color:var(--green)!important;border-top:2px solid var(--green)!important;}
 
-/* HIGHLIGHT */
-.expense-table tr.hl-y td{background:#fff59d!important;}
-.expense-table tr.hl-g td{background:#b9f6ca!important;}
-.expense-table tr.hl-p td{background:#ffcdd2!important;}
 .remarks-wrap{display:flex;align-items:center;gap:6px;}
-.hl-dots{display:flex;gap:5px;flex-shrink:0;}
-.hl-dot{width:15px;height:15px;border-radius:50%;border:2px solid transparent;cursor:pointer;opacity:.55;}
-.hl-dot.on{opacity:1;border-color:var(--brown);}
-.hl-dot.hl-y{background:#f9d71c;}
-.hl-dot.hl-g{background:#2ecc71;}
-.hl-dot.hl-p{background:#ff6f7d;}
 
 .carry-card{background:var(--card);border-radius:14px;padding:12px 16px;margin-top:14px;margin-bottom:8px;box-shadow:var(--shadow);display:flex;justify-content:space-between;align-items:center;border-left:4px solid var(--chai);}
 .carry-label{font-weight:700;font-size:0.88rem;}
@@ -162,7 +152,7 @@ header p{font-size:0.85rem;opacity:.85;margin-bottom:12px;}
 
 @media print{
   .top-btns,header,.tabs,.amount-setter,.add-member-row,
-  .action-btns,.carry-input-wrap,.viewer-banner,.sync-dot,.month-selector,.hl-dots{display:none!important;}
+  .action-btns,.carry-input-wrap,.viewer-banner,.sync-dot,.month-selector{display:none!important;}
   *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;}
   body{background:#fff!important;}
   .page{display:block!important;padding:12px!important;}
@@ -286,10 +276,10 @@ import { getFirestore, doc, onSnapshot, setDoc, getDoc }
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
 // ── CONFIG ──
-const ADMIN_EMAILS = ["kakuniyal@gmail.com","raaj2483@gmail.com","bhushanmehta08@gmail.com"];
+const ADMIN_EMAILS = ["kakuniyal@gmail.com","bahuguna1992@gmail.com","bhushanmehta08@gmail.com"];
 const ADMIN_CONFIG = {
   "kakuniyal@gmail.com":      {cssClass:"by-kakuniyal",tag:"tag-kakuniyal",label:"Kakuniyal",color:"#e67e22"},
-  "raaj2483@gmail.com":       {cssClass:"by-arvind",   tag:"tag-arvind",   label:"Shekhar",  color:"#27ae60"},
+  "bahuguna1992@gmail.com":   {cssClass:"by-arvind",   tag:"tag-arvind",   label:"Shekhar",  color:"#27ae60"},
   "bhushanmehta08@gmail.com": {cssClass:"by-bhushan",  tag:"tag-bhushan",  label:"Bhushan",  color:"#2980b9"}
 };
 function getAdminConfig(email){ return ADMIN_CONFIG[(email||'').toLowerCase()]||null; }
@@ -407,7 +397,7 @@ onAuthStateChanged(auth, user=>{
     el('loginBtn').style.display='block';
     disableAdminUI();
   }
-  // highlight dots admin ke hisaab se dikhane/chhupane ke liye dobara render
+  // admin ke hisaab se inputs enable/disable karne ke liye dobara render
   renderExpenses();
 });
 
@@ -771,15 +761,13 @@ function renderExpenses(){
     const tr=document.createElement('tr');
     const cls=[];
     if(cfg) cls.push(`exp-by-${cfg.label.toLowerCase()}`);
-    if(data.hl) cls.push(`hl-${data.hl}`);
     tr.className=cls.join(' ');
     const rdisabled=isAdmin?'':'disabled';
     const dot=cfg?`<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:${cfg.color};margin-right:4px;vertical-align:middle;"></span>`:'';
-    const dots=isAdmin?`<div class="hl-dots">${['y','g','p'].map(c=>`<span class="hl-dot hl-${c}${data.hl===c?' on':''}" onclick="setHighlight('${key}',${d},'${c}')"></span>`).join('')}</div>`:'';
     tr.innerHTML=`
       <td>${dot}${d} ${MONTHS[m].slice(0,3)}</td>
       <td><div class="remarks-wrap"><input class="remarks-input" type="text" placeholder="kya aaya?" value="${data.remarks}" ${rdisabled}
-        onchange="saveExpense('${key}',${d},'remarks',this.value)"/>${dots}</div></td>
+        onchange="saveExpense('${key}',${d},'remarks',this.value)"/></div></td>
       <td><input class="amount-input" type="number" placeholder="0" value="${data.amount||''}" ${rdisabled}
         onchange="saveExpense('${key}',${d},'amount',this.value)"/></td>`;
     body.appendChild(tr);
@@ -799,16 +787,6 @@ window.saveExpense=async function(key,day,field,value){
   expenses[key][day].updatedBy=auth.currentUser?.email?.toLowerCase();
   await saveExpenses();
   if(field==='amount') calcTotal();
-};
-
-// ── HIGHLIGHT (y = yellow, g = green, p = pink) ──
-window.setHighlight=async function(key,day,color){
-  if(!isAdmin) return;
-  if(!expenses[key]) expenses[key]={};
-  if(!expenses[key][day]) expenses[key][day]={remarks:'',amount:''};
-  expenses[key][day].hl = expenses[key][day].hl===color ? '' : color;
-  await saveExpenses();
-  renderExpenses();
 };
 
 function calcTotal(){
